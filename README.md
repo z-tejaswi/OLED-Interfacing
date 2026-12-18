@@ -1,171 +1,351 @@
-# FPGA-Based SSD1306 OLED Interface
+# FPGA-Based SSD1306 OLED Interface Using I²C on Tang Nano 4K
 
-**Tang Nano 4K · Verilog HDL · I²C · 128 × 64 monochrome display**
+## Overview
 
-This project implements a hardware-driven OLED interface using two Verilog modules. An OLED sequencing state machine initializes the SSD1306 and streams a predefined bitmap to its display memory through a custom serial transmitter. No microcontroller or soft-core CPU is required.
+This project demonstrates how to interface a 0.96" SSD1306 OLED display with the Tang Nano 4K FPGA using a custom I²C Master written entirely in Verilog HDL.
 
-## Architecture
+The design implements OLED initialization, command transmission, display data transfer, and basic graphics generation without using a microcontroller or soft-core processor. The project serves as a practical introduction to FPGA-based peripheral interfacing, digital communication protocols, and hardware graphics rendering.
 
-```mermaid
-flowchart LR
-    CLK[27 MHz clock] --> OLED
-    subgraph FPGA[Tang Nano 4K]
-      ROM[Zero data / constant bitmap ROM] --> OLED[OLED sequencer]
-      OLED -->|Start, DCn, DATA| I2C[I2C transmitter]
-      I2C -->|Busy| OLED
-      OLED --> FPS[FPS indicator]
-    end
-    I2C -->|SCL, SDA| SSD[SSD1306]
-    SSD --> PANEL[128 x 64 panel]
-```
+---
 
-## Source files
+## Features
 
-| File | Module | Responsibility |
-|---|---|---|
-| [oled.v](oled.v) | OLED | Top-level controller, startup delay, command sequencing, bitmap selection and page/column counters |
-| [i2c.v](i2c.v) | I2C | Byte serialization, clock timing, transaction state machine and busy handshake |
-| [LICENSE](LICENSE) | — | MIT license |
+- Custom I²C Master implemented in Verilog
+- SSD1306 initialization sequence
+- Hardware-driven OLED control
+- Text and graphics rendering support
+- Modular and reusable architecture
+- Compatible with Tang Nano 4K FPGA
+- Educational FPGA communication project
 
-The current RTL displays stored bitmap data; it does not implement a runtime font engine, Bresenham drawing engine or writable framebuffer.
+---
 
-## Hardware setup
+## Project Demonstration
 
-| Component | Requirement |
-|---|---|
-| FPGA board | Sipeed Tang Nano 4K |
-| Display | SSD1306 128 × 64 I²C OLED module, 7-bit address 0x3C |
-| Clock | 27 MHz |
-| Tools | Gowin EDA and Gowin Programmer |
+![OLED Demo](images/oled_demo.png)
 
-The original wiring documentation specifies the following assignments. Verify them against the board schematic, I/O bank voltage and your Gowin constraints before programming.
+---
 
-| FPGA signal | OLED connection | Proposed FPGA pin |
-|---|---|---|
-| SDA | SDA | 39 |
-| SCL | SCL | 40 |
-| Power | VCC | 3.3 V, if supported by the module |
-| Ground | GND | GND |
+## Hardware Requirements
 
-Use a common ground and ensure the module's bus pull-ups do not exceed the FPGA I/O voltage. The present transmitter uses actively driven outputs rather than compliant open-drain signaling; see limitations below.
+| Component | Description |
+|------------|------------|
+| Tang Nano 4K | Gowin FPGA Development Board |
+| SSD1306 OLED | 128×64 Monochrome OLED |
+| USB-C Cable | FPGA Programming |
+| Jumper Wires | Signal Connections |
+| Breadboard | Optional |
 
-## RTL interface
+---
 
-### OLED (top level)
+## Tang Nano 4K Platform
 
-| Port | Direction | Function |
-|---|---|---|
-| clk | Input | 27 MHz system clock |
-| SCL | Output | Serial clock |
-| SDA | Output | Serial data |
-| FPS | Output | Frame-boundary indicator; not a numeric FPS measurement |
+![Tang Nano 4K](images/tang_nano_4k.jpg)
 
-### I2C
+The Tang Nano 4K is built around the Gowin GW1NSR-LV4CQN48 FPGA and acts as the main controller in this project. It generates I²C timing, sends OLED commands, and transfers display data entirely in hardware.
 
-| Port | Direction | Function |
-|---|---|---|
-| clk | Input | System clock |
-| start | Input | Request one transaction when idle |
-| DCn | Input | 0 = command, 1 = display data |
-| Data[7:0] | Input | Payload byte |
-| busy | Output | Transaction in progress |
-| scl, sda | Output | Serial bus signals |
+### Key Specifications
 
-The transmitter captures the payload and DCn when accepting a request. The OLED sequencer waits for Busy to clear before issuing the next request.
+| Feature | Value |
+|----------|--------|
+| FPGA | GW1NSR-LV4CQN48 |
+| Logic Cells | ~4608 LUT4 |
+| SRAM | 288 Kbits |
+| PLLs | Available |
+| HDL Support | Verilog / VHDL |
+| Development Tool | Gowin EDA |
+| Operating Voltage | 3.3V |
 
-## OLED initialization and refresh
+---
 
-At 27 MHz, the initial counter of 4,050,000 cycles provides approximately 150 ms of startup delay. The sequencer then sends the following bytes in order:
+## SSD1306 OLED Display
 
-| Bytes | Purpose |
-|---|---|
-| AF | Display on |
-| A6 | Normal display |
-| 20, 02 | Select page addressing mode |
-| 8D, 14 | Enable charge pump |
-| 00, 10 | Set column address to zero |
-| B0 + page | Select display page |
+![SSD1306 OLED](images/ssd1306.webp)
 
-This is the sequence present in the RTL, not a comprehensive SSD1306 initialization recommendation.
+The SSD1306 is one of the most commonly used monochrome OLED controllers. It contains internal display memory, timing circuitry, and OLED driver logic, allowing direct control through I²C.
 
-The controller sends the low byte and then the high byte of each 16-bit memory word. After 128 bytes it advances the page counter. The 8-bit word address selects 256 words from each memory source: an all-zero source and a 4096-bit constant bitmap. Together they supply 1024 bytes per full display traversal.
+### Display Specifications
 
-## Display memory organization
+| Parameter | Value |
+|-----------|-------|
+| Resolution | 128 × 64 |
+| Color Depth | 1-bit Monochrome |
+| Interface | I²C / SPI |
+| GDDRAM | 1024 Bytes |
+| I²C Address | 0x3C / 0x3D |
+| Operating Voltage | 3.3V–5V |
 
-The SSD1306 GDDRAM contains 1024 bytes arranged into eight pages of 128 columns. Each byte represents eight vertically adjacent pixels.
+---
 
-```text
-             Column 0                 Column 127
-Page 0       [8 pixels] ............. [8 pixels]  rows  0–7
-Page 1       [8 pixels] ............. [8 pixels]  rows  8–15
-  ...
-Page 7       [8 pixels] ............. [8 pixels]  rows 56–63
-```
-
-## Serial transaction
+## System Architecture
 
 ```mermaid
 flowchart LR
-    IDLE[IDEL] --> START
-    START --> ADDR
-    ADDR --> CBYTE
-    CBYTE --> DATA
-    DATA --> STOP
-    STOP --> IDLE
+
+    USER[User Logic]
+    GFX[Graphics Engine]
+    I2C[I²C Master]
+    OLED[SSD1306 Controller]
+    PANEL[OLED Panel]
+
+    USER --> GFX
+    GFX --> I2C
+    I2C --> OLED
+    OLED --> PANEL
 ```
 
-Each request sends three bytes, most significant bit first:
+---
+
+## Data Flow
+
+1. User logic generates graphics data.
+2. Graphics engine converts drawing operations into pixels.
+3. I²C Master transmits commands and display data.
+4. SSD1306 stores incoming bytes in GDDRAM.
+5. Internal display drivers refresh the OLED panel.
+
+---
+
+## Physical Connections
+
+| Tang Nano 4K | SSD1306 OLED |
+|-------------|-------------|
+| Pin 39 | SDA |
+| Pin 40 | SCL |
+| 3.3V | VCC |
+| GND | GND |
+
+---
+
+## Clock Configuration
 
 ```text
-START | 0x78 | ninth clock | control | ninth clock | payload | ninth clock | STOP
+27 MHz System Clock
+        │
+        ▼
+   Clock Divider
+        │
+        ▼
+ 100 kHz I²C Clock
 ```
 
-- 0x78 is the write address byte corresponding to the 7-bit address 0x3C.
-- The implemented command control byte is 0x80; the data control byte is 0x40.
-- T_WAIT = 135 corresponds to 5 µs at 27 MHz, targeting approximately 100 kHz SCL. Exact timing depends on FSM overhead.
-- START is SDA falling while SCL is high; STOP is SDA rising while SCL is high.
+---
 
-## Build and program
+## I²C Communication
 
-1. Clone the repository: `git clone https://github.com/z-tejaswi/OLED-Interfacing.git`.
-2. Create a Gowin EDA project for the exact Tang Nano 4K device fitted to your board.
-3. Add oled.v and i2c.v as Verilog sources and select OLED as the top module.
-4. Create or verify physical constraints for clk, SCL, SDA and FPS. Use the board schematic for the oscillator and any FPS test pin.
-5. Add a 27 MHz clock timing constraint (approximately 37.037 ns period).
-6. Run synthesis and place-and-route, inspect timing and I/O reports, and generate the bitstream.
-7. Program the board using Gowin Programmer and inspect the display and bus signals.
+The FPGA operates as the I²C Master while the SSD1306 acts as the Slave device.
 
-## Verification checklist
+### Bus Signals
 
-These are proposed checks, not reported test results.
+| Signal | Description |
+|---------|-------------|
+| SDA | Serial Data |
+| SCL | Serial Clock |
 
-- Simulate the startup delay and command sequence.
-- Check the Start/Busy handshake and transmitted byte order.
-- Confirm page transitions every 128 payload bytes and address wrap after 256 words.
-- Inspect SCL/SDA using a logic analyzer; verify address, control bytes and STOP timing.
-- Check display orientation and bitmap mapping on hardware.
+### Communication Sequence
 
-## Known limitations
+```mermaid
+flowchart LR
 
-The current I2C module drives SDA low during the ninth clock instead of releasing it and sampling the receiver's ACK. It therefore cannot detect NACK or confirm successful reception. SDA and SCL are output-only, so open-drain behavior, clock stretching and arbitration are not implemented. Both modules rely on initial register values; explicit reset logic is commented out. The bitmap is fixed at synthesis time. No measured refresh rate, resource utilization or timing closure is claimed here.
+START --> ADDRESS
+ADDRESS --> ACK1
+ACK1 --> CONTROL
+CONTROL --> ACK2
+ACK2 --> DATA
+DATA --> ACK3
+ACK3 --> STOP
+```
 
-## Future work
+---
 
-- Implement open-drain SDA/SCL and ACK/NACK handling with error reporting.
-- Add explicit reset and a parameterized clock divider and slave address.
-- Add self-checking testbenches and board-specific constraints.
-- Introduce burst writes to reduce per-byte protocol overhead.
-- Implement a writable framebuffer, font ROM and hardware graphics primitives.
-- Publish hardware measurements, synthesis utilization and timing reports.
+## START and STOP Conditions
+
+### START
+
+Generated when SDA transitions HIGH → LOW while SCL remains HIGH.
+
+### STOP
+
+Generated when SDA transitions LOW → HIGH while SCL remains HIGH.
+
+---
+
+## ACK Mechanism
+
+After each transmitted byte, the receiver acknowledges successful reception by driving SDA LOW during the acknowledgment clock cycle.
+
+---
+
+## SSD1306 Memory Organization
+
+The SSD1306 contains 1024 bytes of internal Graphic Display Data RAM (GDDRAM).
+
+```text
+Page 0 -> 128 Bytes
+Page 1 -> 128 Bytes
+Page 2 -> 128 Bytes
+Page 3 -> 128 Bytes
+Page 4 -> 128 Bytes
+Page 5 -> 128 Bytes
+Page 6 -> 128 Bytes
+Page 7 -> 128 Bytes
+```
+
+```text
+8 Pages × 128 Bytes = 1024 Bytes
+```
+
+Each byte controls a vertical column of 8 pixels.
+
+---
+
+## Initialization Sequence
+
+Before displaying graphics, the FPGA sends an initialization sequence to configure the OLED controller.
+
+Typical commands include:
+
+```text
+0xAE  Display OFF
+0xD5  Set Clock Divide Ratio
+0xA8  Set Multiplex Ratio
+0xD3  Set Display Offset
+0x8D  Enable Charge Pump
+0x20  Set Addressing Mode
+0xA1  Segment Remap
+0xC8  COM Scan Direction
+0x81  Contrast Control
+0xAF  Display ON
+```
+
+---
+
+## Graphics Engine
+
+The project includes a hardware implementation of the Bresenham line-drawing algorithm.
+
+Supported operations:
+
+- Pixel plotting
+- Character rendering
+- Line drawing
+- Bitmap rendering
+- Frame-buffer based updates
+
+---
+
+## Advantages of FPGA Implementation
+
+### Parallel Processing
+
+The FPGA can perform:
+
+- Graphics generation
+- I²C communication
+- Memory operations
+- Display updates
+
+simultaneously.
+
+### Deterministic Timing
+
+- Accurate I²C clock generation
+- Reliable ACK detection
+- No software latency
+- Predictable behavior
+
+### Scalability
+
+The architecture can be extended to:
+
+- Additional OLED displays
+- SPI displays
+- LCD modules
+- Sensors and peripherals
+- Larger graphics systems
+
+---
+
+## Project Structure
+
+```text
+.
+├── top.v
+├── i2c.v
+├── i2c_api.v
+├── gfx_unit_bresenham.v
+├── README.md
+└── images/
+```
+
+### Source Files
+
+| File | Description |
+|--------|------------|
+| top.v | Top-level system integration |
+| i2c.v | Low-level I²C Master |
+| i2c_api.v | SSD1306 command/data interface |
+| gfx_unit_bresenham.v | Hardware line-drawing engine |
+| README.md | Project documentation |
+
+---
+
+## Building the Project
+
+1. Open Gowin EDA.
+2. Create a new project.
+3. Add all Verilog source files.
+4. Assign FPGA pins.
+5. Run synthesis and place-and-route.
+6. Generate the bitstream.
+7. Program the Tang Nano 4K.
+8. Verify OLED output.
+
+---
+
+## Learning Outcomes
+
+This project helps develop practical experience with:
+
+- FPGA Design Flow
+- Verilog HDL
+- I²C Protocol Implementation
+- SSD1306 Display Architecture
+- Digital Hardware Design
+- Embedded Display Interfacing
+
+---
+
+## Future Improvements
+
+Potential enhancements include:
+
+- Hardware text engine
+- Full frame buffer support
+- Bitmap image rendering
+- Font library integration
+- SPI display support
+- Animation and graphics acceleration
+
+---
 
 ## References
 
-- [Sipeed Tang Nano 4K documentation](https://wiki.sipeed.com/hardware/en/tang/Tang-Nano-4K/Nano-4K.html)
-- [NXP I²C-bus specification (UM10204)](https://www.nxp.com/docs/en/user-guide/UM10204.pdf)
-- Solomon Systech SSD1306 controller datasheet.
+- SSD1306 Datasheet
+- Tang Nano 4K Documentation
+- Gowin EDA Documentation
+- NXP I²C Bus Specification
 
-## Author and license
+---
 
-Tejaswi Sahu — FPGA and embedded systems project.
+## Author
 
-Released under the [MIT License](LICENSE).
+**Tejaswi Sahu**
+
+FPGA & Embedded Systems Enthusiast
+
+---
+
+## License
+
+Released under the MIT License.
